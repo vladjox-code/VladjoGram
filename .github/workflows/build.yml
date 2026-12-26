@@ -43,6 +43,7 @@ jobs:
 
       - name: Set VladjoGram icon
         run: |
+          command -v convert || { sudo apt-get update && sudo apt-get install -y imagemagick; }
           SRC=IMG_20261226_184710_085.jpg
           RES=TMessagesProj/src/main/res
           convert $SRC -resize 300x300 -background black -gravity center -extent 432x432 $RES/mipmap-xxxhdpi/vg_icon.png
