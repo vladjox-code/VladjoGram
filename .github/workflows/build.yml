@@ -41,6 +41,18 @@ jobs:
           sed -i 's/abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"/abiFilters "arm64-v8a"/' TMessagesProj_App/build.gradle
           sed -i 's/^        minSdk 23$/        minSdk 23\n        ndk { abiFilters "arm64-v8a" }/' TMessagesProj/build.gradle
 
+      - name: Set VladjoGram icon
+        run: |
+          SRC=IMG_20261226_184710_085.jpg
+          RES=TMessagesProj/src/main/res
+          convert $SRC -resize 300x300 -background black -gravity center -extent 432x432 $RES/mipmap-xxxhdpi/vg_icon.png
+          for f in ic_launcher ic_launcher_round; do
+            printf '%s\n' '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">' '<background android:drawable="@android:color/black" />' '<foreground android:drawable="@mipmap/vg_icon" />' '</adaptive-icon>' > $RES/mipmap-anydpi-v26/$f.xml
+            for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+              convert $SRC -resize ${d#*:}x${d#*:} $RES/mipmap-${d%:*}/$f.png
+            done
+          done
+
       - name: Build APK
         run: |
           chmod +x gradlew
