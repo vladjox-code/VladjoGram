@@ -76,6 +76,89 @@ jobs:
           open(p, 'w', encoding='utf-8').write(s.replace(sig, wrapper))
           PY
 
+      - name: Add VladjoGram theme for everyone
+        run: |
+          python3 - <<'PY'
+          base = 'TMessagesProj/src/main/assets/'
+          colors = """
+          windowBackgroundGray=#0B0710
+          chat_wallpaper=#0B0710
+          windowBackgroundWhite=#160F22
+          actionBarDefault=#160F22
+          dialogBackground=#160F22
+          chat_messagePanelBackground=#160F22
+          chat_topPanelBackground=#160F22
+          chats_menuBackground=#160F22
+          actionBarDefaultSubmenuBackground=#160F22
+          chat_inBubble=#160F22
+          chat_outBubble=#4C1D95
+          windowBackgroundWhiteBlackText=#F3EEFA
+          actionBarDefaultTitle=#F3EEFA
+          actionBarDefaultIcon=#F3EEFA
+          chats_name=#F3EEFA
+          chat_messageTextIn=#F3EEFA
+          chat_messageTextOut=#F3EEFA
+          dialogTextBlack=#F3EEFA
+          chat_messagePanelText=#F3EEFA
+          actionBarDefaultSubmenuItem=#F3EEFA
+          chats_menuItemText=#F3EEFA
+          windowBackgroundWhiteGrayText=#9C8FB0
+          windowBackgroundWhiteGrayText2=#9C8FB0
+          chats_message=#9C8FB0
+          chats_date=#9C8FB0
+          chat_messagePanelHint=#9C8FB0
+          chat_messagePanelIcons=#9C8FB0
+          chat_inTimeText=#9C8FB0
+          chat_outTimeText=#D8B4FE
+          chat_outSentCheck=#D8B4FE
+          chat_outSentCheckRead=#D8B4FE
+          chats_actionBackground=#8B2CF5
+          switchTrackChecked=#8B2CF5
+          chats_unreadCounter=#8B2CF5
+          featuredStickers_addButton=#8B2CF5
+          chat_messagePanelSend=#C084FC
+          windowBackgroundWhiteBlueText=#C084FC
+          windowBackgroundWhiteBlueHeader=#C084FC
+          chat_messageLinkIn=#C084FC
+          chat_messageLinkOut=#C084FC
+          chats_sentCheck=#C084FC
+          """.split()
+          new = dict(c.split('=') for c in colors)
+          old = [l for l in open(base + 'darkblue.attheme').read().split() if '=' in l]
+          keep = [l for l in old if l.split('=')[0] not in new and 'gradient' not in l.split('=')[0].lower()]
+          open(base + 'vladjogram.attheme', 'w').write('\n'.join(keep + colors) + '\n')
+
+          p = 'TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java'
+          s = open(p, encoding='utf-8').read()
+          def put(marker, text):
+              global s
+              assert s.count(marker) == 1, marker
+              s = s.replace(marker, text + marker)
+          put('        String themesString = themeConfig.getString("themes2", null);', """        themeInfo = new ThemeInfo();
+                  themeInfo.name = "VladjoGram";
+                  themeInfo.assetName = "vladjogram.attheme";
+                  themeInfo.previewBackgroundColor = 0xff0b0710;
+                  themeInfo.previewInColor = 0xff160f22;
+                  themeInfo.previewOutColor = 0xff4c1d95;
+                  themeInfo.sortIndex = 5;
+                  themes.add(themeInfo);
+                  themesDict.put("VladjoGram", themeInfo);
+
+          """)
+          put('            if (currentNightTheme != null && !themeConfig.contains("lastDarkTheme")) {', """            if (preferences.getString("theme", null) == null) {
+                      applyingTheme = themesDict.get("VladjoGram");
+                  }
+                  if (preferences.getString("nighttheme", null) == null) {
+                      currentNightTheme = themesDict.get("VladjoGram");
+                  }
+
+          """)
+          dark = '"Dark Blue".equals(name) || "Night".equals(name)'
+          assert s.count(dark) == 1
+          s = s.replace(dark, dark + ' || "VladjoGram".equals(name)')
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+
       - name: Build APK
         run: |
           chmod +x gradlew
