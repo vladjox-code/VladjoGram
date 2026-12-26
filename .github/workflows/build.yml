@@ -83,7 +83,6 @@ jobs:
           base = 'TMessagesProj/src/main/assets/'
           colors = """
           windowBackgroundGray=#0B0710
-          chat_wallpaper=#0B0710
           windowBackgroundWhite=#160F22
           actionBarDefault=#160F22
           dialogBackground=#160F22
@@ -92,7 +91,6 @@ jobs:
           chats_menuBackground=#160F22
           actionBarDefaultSubmenuBackground=#160F22
           chat_inBubble=#160F22
-          chat_outBubble=#4C1D95
           windowBackgroundWhiteBlackText=#F3EEFA
           actionBarDefaultTitle=#F3EEFA
           actionBarDefaultIcon=#F3EEFA
@@ -123,10 +121,31 @@ jobs:
           chat_messageLinkIn=#C084FC
           chat_messageLinkOut=#C084FC
           chats_sentCheck=#C084FC
+          stories_circle1=#C084FC
+          stories_circle2=#8B2CF5
+          stories_circle_dialog1=#C084FC
+          stories_circle_dialog2=#8B2CF5
+          chat_wallpaper=#0B0710
+          chat_wallpaper_gradient_to=#2A0E52
+          key_chat_wallpaper_gradient_to2=#0E0818
+          key_chat_wallpaper_gradient_to3=#3B1470
+          chat_outBubble=#7C2AE8
+          chat_outBubbleGradient=#5B21B6
+          chat_outBubbleGradient2=#3B1578
           """.split()
           new = dict(c.split('=') for c in colors)
           old = [l for l in open(base + 'darkblue.attheme').read().split() if '=' in l]
           keep = [l for l in old if l.split('=')[0] not in new and 'gradient' not in l.split('=')[0].lower()]
+          import colorsys
+          def purple(line):
+              k, v = line.split('=')
+              if not v.lstrip('-').isdigit(): return line
+              n = int(v) & 0xffffffff
+              h, l, sat = colorsys.rgb_to_hls(*((n >> x & 255) / 255 for x in (16, 8, 0)))
+              if not (0.5 <= h <= 0.7 and sat > 0.08): return line
+              r, g, b = (round(c * 255) for c in colorsys.hls_to_rgb(0.74, l, sat))
+              return '%s=#%02X%02X%02X%02X' % (k, n >> 24, r, g, b)
+          keep = [purple(l) for l in keep]
           open(base + 'vladjogram.attheme', 'w').write('\n'.join(keep + colors) + '\n')
 
           p = 'TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java'
@@ -159,6 +178,12 @@ jobs:
           s = s.replace(dark, dark + ' || "VladjoGram".equals(name)')
           open(p, 'w', encoding='utf-8').write(s)
           PY
+
+      - name: Replace Telegram logo in header
+        run: |
+          F=TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
+          grep -q 'ssb.setSpan(new ImageSpan(logoDrawable)' $F
+          sed -i '/ssb.setSpan(new ImageSpan(logoDrawable)/d' $F
 
       - name: Build APK
         run: |
