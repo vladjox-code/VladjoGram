@@ -58,6 +58,24 @@ jobs:
           cd TMessagesProj/src/main/res
           sed -i 's|@drawable/tg_splash_320|@mipmap/vg_icon|; s|\(windowSplashScreenBackground">\)[^<]*<|\1#000000<|' values-v31/styles.xml values-night/styles.xml
 
+      - name: Rename Telegram to VladjoGram in texts
+        run: |
+          python3 - <<'PY'
+          p = 'TMessagesProj/src/main/java/org/telegram/messenger/LocaleController.java'
+          s = open(p, encoding='utf-8').read()
+          sig = 'private String getStringV2(String key, @StringRes int stringRes, String fallback) {'
+          assert s.count(sig) == 1
+          wrapper = sig + r"""
+                  String v = getStringOriginal(key, stringRes, fallback);
+                  if (v == null || !v.contains("Telegram")) return v;
+                  return v.replaceAll("(?<![@/.\\w])Telegram(?!\\.\\w|\\w| Premium| Stars| Business| FAQ)", "VladjoGram");
+              }
+
+              @Nullable
+              private String getStringOriginal(String key, @StringRes int stringRes, String fallback) {"""
+          open(p, 'w', encoding='utf-8').write(s.replace(sig, wrapper))
+          PY
+
       - name: Build APK
         run: |
           chmod +x gradlew
