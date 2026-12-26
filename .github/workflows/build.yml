@@ -53,6 +53,11 @@ jobs:
             done
           done
 
+      - name: Set VladjoGram splash screen
+        run: |
+          cd TMessagesProj/src/main/res
+          sed -i 's|@drawable/tg_splash_320|@mipmap/vg_icon|; s|\(windowSplashScreenBackground">\)[^<]*<|\1#000000<|' values-v31/styles.xml values-night/styles.xml
+
       - name: Build APK
         run: |
           chmod +x gradlew
