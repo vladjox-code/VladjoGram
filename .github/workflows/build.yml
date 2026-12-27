@@ -593,7 +593,7 @@ jobs:
 
           # ===== Auto-read: start together with the app, not only with the chat list =====
           al = J + 'messenger/ApplicationLoader.java'
-          sub(al, 'applicationInited = true;', 'applicationInited = true;\\n        VladjoConfig.startAutoRead();')
+          sub(al, 'applicationInited = true;', 'applicationInited = true;\n        VladjoConfig.startAutoRead();')
 
           print("VladjoGram functions added")
           PY
