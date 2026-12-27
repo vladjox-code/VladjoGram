@@ -561,6 +561,22 @@ jobs:
           sub(ds, 'if (!hasOverlayText) {\n            titleView.setText(currentTitle,', 'if (currentTitle == null) {\n            currentTitle = "VladjoGram";\n        }\n        if (!hasOverlayText) {\n            titleView.setText(currentTitle,')
           sub(ds, 'titleView.getDrawable().setRightPadding(lastViewRight - dp(12) +', 'titleView.getDrawable().setRightPadding(lastViewRight + dp(34) +')
 
+
+          # ===== Anti-delete: show the trash icon at once in an open chat =====
+          nc = J + 'messenger/NotificationCenter.java'
+          sub(nc, 'public static final int updateInterfaces = totalEvents++;', 'public static final int updateInterfaces = totalEvents++;\n    public static final int vladjoDeleted = totalEvents++;')
+          sub(cfg, 'editor.apply();\n    }\n\n    public static boolean isDeleted', 'editor.apply();\n        AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.vladjoDeleted));\n    }\n\n    public static boolean isDeleted')
+          ca = J + 'ui/ChatActivity.java'
+          sub(ca, '.add(NotificationCenter.messagesDeleted)', '.add(NotificationCenter.messagesDeleted)\n            .add(NotificationCenter.vladjoDeleted)')
+          sub(ca, 'public void didReceivedNotification(int id, int account, final Object... args) {\n        if (id == NotificationCenter.messagesDidLoad) {', '''public void didReceivedNotification(int id, int account, final Object... args) {
+                  if (id == NotificationCenter.vladjoDeleted) {
+                      for (int i = 0; i < messages.size(); i++) {
+                          messages.get(i).forceUpdate = true;
+                      }
+                      updateVisibleRows();
+                  } else if (id == NotificationCenter.messagesDidLoad) {''')
+
+
           print("VladjoGram functions added")
           PY
 
