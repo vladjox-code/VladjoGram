@@ -607,6 +607,126 @@ jobs:
                           vladjoLogo.setAlpha(logoAlpha);
                           textureView.setAlpha(1f - logoAlpha);''')
 
+
+          # ===== Duck mute: delete the other person's new messages (private chats only) =====
+          sub(cfg, 'public static boolean isGhost()', '''private static String muteKey(int account, long dialogId) {
+                  return "duck_" + UserConfig.getInstance(account).getClientUserId() + "_" + dialogId;
+              }
+
+              public static boolean isDuckMuted(int account, long dialogId) {
+                  return prefs().contains(muteKey(account, dialogId));
+              }
+
+              public static void setDuckMuted(int account, long dialogId, boolean muted) {
+                  if (muted) {
+                      prefs().edit().putInt(muteKey(account, dialogId), org.telegram.tgnet.ConnectionsManager.getInstance(account).getCurrentTime()).apply();
+                  } else {
+                      prefs().edit().remove(muteKey(account, dialogId)).apply();
+                  }
+              }
+
+              public static void deleteIfDuckMuted(int account, long dialogId, java.util.ArrayList<MessageObject> messages) {
+                  if (!DialogObject.isUserDialog(dialogId) || dialogId == UserConfig.getInstance(account).getClientUserId() || !isDuckMuted(account, dialogId)) {
+                      return;
+                  }
+                  int since = prefs().getInt(muteKey(account, dialogId), 0);
+                  final java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
+                  for (MessageObject message : messages) {
+                      if (!message.isOut() && message.getId() > 0 && message.messageOwner.date >= since) {
+                          ids.add(message.getId());
+                      }
+                  }
+                  if (!ids.isEmpty()) {
+                      AndroidUtilities.runOnUIThread(() -> {
+                          if (isDuckMuted(account, dialogId)) {
+                              MessagesController.getInstance(account).deleteMessages(ids, null, null, dialogId, 0, true, 0);
+                          }
+                      }, 500);
+                  }
+              }
+
+              public static boolean isGhost()''')
+
+          sub(mc, 'public boolean updateInterfaceWithMessages(long dialogId, ArrayList<MessageObject> messages, int mode) {\n        if (messages == null || messages.isEmpty()) {\n            return false;\n        }', 'public boolean updateInterfaceWithMessages(long dialogId, ArrayList<MessageObject> messages, int mode) {\n        if (messages == null || messages.isEmpty()) {\n            return false;\n        }\n        if (mode == 0) {\n            VladjoConfig.deleteIfDuckMuted(currentAccount, dialogId, messages);\n        }')
+
+          ev = J + 'ui/Components/ChatActivityEnterView.java'
+          sub(ev, 'attachLayout.setClipChildren(false);\n', '''attachLayout.setClipChildren(false);
+                      vladjoDucks = new LinearLayout(context);
+                      vladjoDucks.setVisibility(GONE);
+                      for (int duck = 0; duck < 2; duck++) {
+                          final boolean mute = duck == 0;
+                          android.widget.TextView button = new android.widget.TextView(context);
+                          button.setText(mute ? "\\uD83E\\uDD10" : "\\uD83D\\uDE42");
+                          button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 20);
+                          button.setGravity(Gravity.CENTER);
+                          button.setOnClickListener(v -> {
+                              org.telegram.messenger.VladjoConfig.setDuckMuted(currentAccount, dialog_id, mute);
+                              android.widget.Toast.makeText(context, mute ? "Мут включён: новые сообщения собеседника удаляются у обоих" : "Мут выключен", android.widget.Toast.LENGTH_SHORT).show();
+                          });
+                          vladjoDucks.addView(button, LayoutHelper.createLinear(36, DEFAULT_HEIGHT));
+                      }
+                      attachLayout.addView(vladjoDucks, LayoutHelper.createLinear(72, DEFAULT_HEIGHT));
+          ''')
+          sub(ev, 'private long dialog_id;\n', 'private long dialog_id;\n    private LinearLayout vladjoDucks;\n')
+          sub(ev, 'public void setDialogId(long id, int account) {\n        dialog_id = id;\n', '''public void setDialogId(long id, int account) {
+                  dialog_id = id;
+                  if (vladjoDucks != null) {
+                      TLRPC.User duckUser = DialogObject.isUserDialog(id) ? MessagesController.getInstance(account).getUser(id) : null;
+                      boolean show = duckUser != null && !duckUser.bot && !duckUser.self;
+                      vladjoDucks.setVisibility(show ? VISIBLE : GONE);
+                      if (show) {
+                          AndroidUtilities.runOnUIThread(() -> {
+                              if (messageEditText != null && messageEditText.length() == 0) {
+                                  updateFieldRight(1);
+                              }
+                          });
+                      }
+                  }
+          ''')
+          sub(ev, 'if (dictHold() && recordingAudioVideo) {\n            layoutParams.rightMargin = dictCircleMargin();', 'if ((attachVisible == 1 || attachVisible == 2) && vladjoDucks != null && vladjoDucks.getVisibility() == VISIBLE) {\n            layoutParams.rightMargin += dp(72);\n        }\n        if (dictHold() && recordingAudioVideo) {\n            layoutParams.rightMargin = dictCircleMargin();')
+
+
+          # ===== Anti-delete is off in duck-muted chats until unmuted =====
+          sub(cfg, 'public static void markDeleted(int account, long channelId, java.util.ArrayList<Integer> ids) {', '''public static void markDeleted(int account, long channelId, java.util.ArrayList<Integer> ids) {
+                  if (channelId != 0) {
+                      keepDeleted(account, channelId, ids);
+                      return;
+                  }
+                  final java.util.ArrayList<Integer> all = new java.util.ArrayList<>(ids);
+                  MessagesStorage.getInstance(account).getStorageQueue().postRunnable(() -> {
+                      final java.util.HashMap<Long, java.util.ArrayList<Integer>> muted = new java.util.HashMap<>();
+                      final java.util.ArrayList<Integer> keep = new java.util.ArrayList<>(all);
+                      try {
+                          org.telegram.SQLite.SQLiteCursor cursor = MessagesStorage.getInstance(account).getDatabase().queryFinalized("SELECT uid, mid FROM messages_v2 WHERE is_channel = 0 AND mid IN (" + android.text.TextUtils.join(",", all) + ")");
+                          while (cursor.next()) {
+                              long dialogId = cursor.longValue(0);
+                              if (isDuckMuted(account, dialogId)) {
+                                  int messageId = cursor.intValue(1);
+                                  java.util.ArrayList<Integer> list = muted.get(dialogId);
+                                  if (list == null) {
+                                      muted.put(dialogId, list = new java.util.ArrayList<>());
+                                  }
+                                  list.add(messageId);
+                                  keep.remove(Integer.valueOf(messageId));
+                              }
+                          }
+                          cursor.dispose();
+                      } catch (Exception e) {
+                          FileLog.e(e);
+                      }
+                      AndroidUtilities.runOnUIThread(() -> {
+                          for (java.util.Map.Entry<Long, java.util.ArrayList<Integer>> entry : muted.entrySet()) {
+                              MessagesController.getInstance(account).deleteMessages(entry.getValue(), null, null, entry.getKey(), 0, false, 0, true);
+                          }
+                          if (!keep.isEmpty()) {
+                              keepDeleted(account, 0, keep);
+                          }
+                      });
+                  });
+              }
+
+              private static void keepDeleted(int account, long channelId, java.util.ArrayList<Integer> ids) {''')
+
           print("VladjoGram functions added")
           PY
 
