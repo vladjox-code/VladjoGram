@@ -584,6 +584,29 @@ jobs:
           # ===== Anti-delete: deletions that arrive by push while the app is closed =====
           sub(mc, 'protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {', 'protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {\n        if (VladjoConfig.isAntiDelete()) {\n            VladjoConfig.markDeleted(currentAccount, channelId, ids);\n            return;\n        }')
 
+
+          # ===== Welcome screen: VladjoGram name and icon =====
+          intro = J + 'ui/IntroActivity.java'
+          sub(intro, 'ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);\n', '')
+          sub(intro, 'new SpannableStringBuilder(LocaleController.getString(R.string.Page1Title))', 'new SpannableStringBuilder("VladjoGram")')
+          sub(intro, 'textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {', '''android.widget.ImageView vladjoLogo = new android.widget.ImageView(context);
+                  vladjoLogo.setImageResource(R.mipmap.vg_icon);
+                  vladjoLogo.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                  vladjoLogo.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                      @Override
+                      public void getOutline(View view, android.graphics.Outline outline) {
+                          outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                      }
+                  });
+                  vladjoLogo.setClipToOutline(true);
+                  frameLayout2.addView(vladjoLogo, LayoutHelper.createFrame(ICON_HEIGHT_DP, ICON_HEIGHT_DP, Gravity.CENTER));
+                  textureView.setAlpha(0f);
+                  textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {''')
+          sub(intro, 'bottomPages.setPageOffset(position, positionOffset);', '''bottomPages.setPageOffset(position, positionOffset);
+                          float logoAlpha = position == 0 ? 1f - positionOffset : 0f;
+                          vladjoLogo.setAlpha(logoAlpha);
+                          textureView.setAlpha(1f - logoAlpha);''')
+
           print("VladjoGram functions added")
           PY
 
