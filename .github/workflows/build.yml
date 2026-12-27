@@ -185,6 +185,127 @@ jobs:
           grep -q 'ssb.setSpan(new ImageSpan(logoDrawable)' $F
           sed -i '/ssb.setSpan(new ImageSpan(logoDrawable)/d' $F
 
+      - name: Add VladjoGram functions
+        run: |
+          python3 - <<'PY'
+          import re
+
+          def sub(path, old, new, regex=False, need=True):
+              s = open(path, encoding='utf-8').read()
+              t = re.sub(old, new, s) if regex else s.replace(old, new)
+              if need and t == s:
+                  raise SystemExit(f'Not found in {path}: {old}')
+              open(path, 'w', encoding='utf-8').write(t)
+
+          M = 'TMessagesProj/src/main/'
+
+          # ===== VladjoGram: Ghost mode + own settings screen =====
+          J = M + 'java/org/telegram/'
+          open(J + 'messenger/VladjoConfig.java', 'w', encoding='utf-8').write('''package org.telegram.messenger;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+
+          public class VladjoConfig {
+              private static SharedPreferences prefs() {
+                  return ApplicationLoader.applicationContext.getSharedPreferences("vladjogram", Context.MODE_PRIVATE);
+              }
+
+              public static boolean isGhost() {
+                  return prefs().getBoolean("ghost", false);
+              }
+
+              public static void setGhost(boolean value) {
+                  prefs().edit().putBoolean("ghost", value).apply();
+              }
+          }
+          ''')
+          open(J + 'ui/VladjoSettingsActivity.java', 'w', encoding='utf-8').write('''package org.telegram.ui;
+
+          import android.view.View;
+
+          import org.telegram.messenger.VladjoConfig;
+          import org.telegram.ui.Cells.TextCheckCell;
+          import org.telegram.ui.Components.UItem;
+          import org.telegram.ui.Components.UniversalAdapter;
+          import org.telegram.ui.Components.UniversalFragment;
+
+          import java.util.ArrayList;
+
+          public class VladjoSettingsActivity extends UniversalFragment {
+              @Override
+              protected CharSequence getTitle() {
+                  return "VladjoGram";
+              }
+
+              @Override
+              protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+                  items.add(UItem.asHeader("Мои функции"));
+                  items.add(UItem.asCheck(1, "Ghost").setChecked(VladjoConfig.isGhost()));
+                  items.add(UItem.asShadow("Приложение не отправляет статус «в сети»."));
+              }
+
+              @Override
+              protected void onClick(UItem item, View view, int position, float x, float y) {
+                  if (item.id == 1) {
+                      boolean value = !VladjoConfig.isGhost();
+                      VladjoConfig.setGhost(value);
+                      item.checked = value;
+                      ((TextCheckCell) view).setChecked(value);
+                  }
+              }
+
+              @Override
+              protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
+                  return false;
+              }
+          }
+          ''')
+
+          mc = J + 'messenger/MessagesController.java'
+          sub(mc, 'private boolean offlineSent;', 'private boolean offlineSent;\n    private long vladjoLastOffline;')
+          sub(mc, 'if (!ignoreSetOnline && getConnectionsManager()',
+                  'if (!VladjoConfig.isGhost() && !ignoreSetOnline && getConnectionsManager()')
+          sub(mc, '} else if (statusSettingState != 2 && !offlineSent && Math.abs(System.currentTimeMillis() - getConnectionsManager().getPauseTime()) >= 2000) {',
+                  '} else if ((VladjoConfig.isGhost() && System.currentTimeMillis() - vladjoLastOffline >= 10000) || (statusSettingState != 2 && !offlineSent && Math.abs(System.currentTimeMillis() - getConnectionsManager().getPauseTime()) >= 2000)) {\n                vladjoLastOffline = System.currentTimeMillis();')
+
+          sa = J + 'ui/SettingsActivity.java'
+          sub(sa, r'\n(\s*)items\.add\(SettingCell\.Factory\.of\(1, IconBackgroundColors\.BLUE\.top',
+                  r'\n\1items.add(SettingCell.Factory.of(1000, 0xFF8B5CF6, 0xFF5B2BD9, R.drawable.settings_privacy, "VladjoGram", "Мои функции"));\g<0>', True)
+          sub(sa, r'switch \(item\.id\) \{\n(\s*)case 1:\n(\s*)presentSettingFragment\(new UserInfoActivity\(\)\);',
+                  r'switch (item.id) {\n\1case 1000:\n\2presentSettingFragment(new VladjoSettingsActivity());\n\2break;\n\1case 1:\n\2presentSettingFragment(new UserInfoActivity());', True)
+
+          # ===== Incognito: no read receipts, no story views =====
+          cfg = J + 'messenger/VladjoConfig.java'
+          sub(cfg, 'public static boolean isGhost()', '''public static boolean isIncognito() {
+                  return prefs().getBoolean("incognito", false);
+              }
+
+              public static void setIncognito(boolean value) {
+                  prefs().edit().putBoolean("incognito", value).apply();
+              }
+
+              public static boolean isGhost()''')
+          ui = J + 'ui/VladjoSettingsActivity.java'
+          sub(ui, '        items.add(UItem.asShadow(', '        items.add(UItem.asCheck(2, "Incognito").setChecked(VladjoConfig.isIncognito()));\n        items.add(UItem.asShadow(')
+          sub(ui, 'Приложение не отправляет статус «в сети».', 'Ghost: не отправлять статус «в сети». Incognito: не отмечать сообщения прочитанными и не отмечать просмотр историй.')
+          sub(ui, '        if (item.id == 1) {', '''        if (item.id == 2) {
+                      boolean value = !VladjoConfig.isIncognito();
+                      VladjoConfig.setIncognito(value);
+                      item.checked = value;
+                      ((TextCheckCell) view).setChecked(value);
+                  } else if (item.id == 1) {''')
+          sub(mc, 'private void completeReadTask(ReadTask task) {',
+                  'private void completeReadTask(ReadTask task) {\n        if (VladjoConfig.isIncognito()) {\n            return;\n        }')
+          sc = J + 'ui/Stories/StoriesController.java'
+          for call in ('ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);\n            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesReadUpdated);',
+                       'ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {});\n            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesReadUpdated);'):
+              if open(sc, encoding='utf-8').read().count(call) != 1:
+                  raise SystemExit('Story request not found')
+              sub(sc, call, 'if (!org.telegram.messenger.VladjoConfig.isIncognito()) ' + call)
+          print("VladjoGram functions added")
+          PY
+
       - name: Build APK
         run: |
           chmod +x gradlew
