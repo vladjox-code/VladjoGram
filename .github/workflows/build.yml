@@ -587,6 +587,14 @@ jobs:
                   } else if (id == NotificationCenter.messagesDidLoad) {''')
 
 
+
+          # ===== Anti-delete: deletions that arrive by push while the app is closed =====
+          sub(mc, 'protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {', 'protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {\n        if (VladjoConfig.isAntiDelete()) {\n            VladjoConfig.markDeleted(currentAccount, channelId, ids);\n            return;\n        }')
+
+          # ===== Auto-read: start together with the app, not only with the chat list =====
+          al = J + 'messenger/ApplicationLoader.java'
+          sub(al, 'applicationInited = true;', 'applicationInited = true;\\n        VladjoConfig.startAutoRead();')
+
           print("VladjoGram functions added")
           PY
 
