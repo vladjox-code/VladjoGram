@@ -36,6 +36,16 @@ jobs:
           sed -i "s/APP_HASH = \"[^\"]*\";/APP_HASH = \"$API_HASH\";/" $F
           sed -i "s/SUPPORTS_PASSKEYS = true/SUPPORTS_PASSKEYS = false/; s/SUPPORTS_FPNV = true/SUPPORTS_FPNV = false/" $F
 
+      - name: Use my own signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" && test -n "$KEY_PASSWORD"
+          echo "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > TMessagesProj/config/release.keystore
+          sed -i "s/^RELEASE_KEY_PASSWORD=.*/RELEASE_KEY_PASSWORD=$KEY_PASSWORD/; s/^RELEASE_STORE_PASSWORD=.*/RELEASE_STORE_PASSWORD=$KEY_PASSWORD/; s/^RELEASE_KEY_ALIAS=.*/RELEASE_KEY_ALIAS=vladjogram/" gradle.properties
+          keytool -list -keystore TMessagesProj/config/release.keystore -storepass "$KEY_PASSWORD" -alias vladjogram > /dev/null
+
       - name: Build only for arm64
         run: |
           sed -i 's/abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"/abiFilters "arm64-v8a"/' TMessagesProj_App/build.gradle
