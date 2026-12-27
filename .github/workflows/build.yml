@@ -474,15 +474,14 @@ jobs:
                   });
                   actionBar.addView(eye, LayoutHelper.createFrame(40, 40, Gravity.TOP | Gravity.LEFT));
                   eye.getViewTreeObserver().addOnPreDrawListener(() -> {
-                      View title = actionBar.getTitleTextView();
-                      boolean show = title != null && title.getVisibility() == View.VISIBLE && title.getAlpha() > 0;
+                      org.telegram.ui.ActionBar.ActionBarMenu menu = actionBar.menu;
+                      boolean show = menu != null && menu.getVisibility() == View.VISIBLE && menu.getAlpha() > 0
+                              && !actionBar.isSearchFieldVisible() && !actionBar.isActionModeShowed();
                       eye.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
                       if (show) {
-                          org.telegram.ui.ActionBar.SimpleTextView text = actionBar.getTitleTextView();
-                          int status = statusDrawable != null && statusDrawable.getDrawable() != null ? dp(32) : 0;
-                          eye.setAlpha(title.getAlpha());
-                          eye.setTranslationX(title.getX() + text.getTextWidth() + status + dp(6));
-                          eye.setTranslationY(title.getY() + (title.getHeight() - eye.getHeight()) / 2f);
+                          eye.setAlpha(menu.getAlpha());
+                          eye.setX(menu.getX() + menu.getWidth() - menu.getVisibleItemsMeasuredWidthWithAlpha() - eye.getWidth());
+                          eye.setY(menu.getY() + (menu.getHeight() - eye.getHeight()) / 2f);
                       }
                       return true;
                   });
@@ -554,6 +553,13 @@ jobs:
                       item.checked = value;
                       ((TextCheckCell) view).setChecked(value);
                   } else if (item.id == 2) {''')
+
+
+          # ===== Header: always "VladjoGram" text, never the Telegram logo =====
+          ds = J + 'ui/Stories/DialogStoriesCell.java'
+          sub(ds, 'telegramLogoView.setImageResource(R.drawable.telegram_logo_2);', '')
+          sub(ds, 'if (!hasOverlayText) {\n            titleView.setText(currentTitle,', 'if (currentTitle == null) {\n            currentTitle = "VladjoGram";\n        }\n        if (!hasOverlayText) {\n            titleView.setText(currentTitle,')
+          sub(ds, 'titleView.getDrawable().setRightPadding(lastViewRight - dp(12) +', 'titleView.getDrawable().setRightPadding(lastViewRight + dp(34) +')
 
           print("VladjoGram functions added")
           PY
