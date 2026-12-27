@@ -43,18 +43,7 @@ jobs:
         run: |
           test -n "$KEYSTORE_B64" && test -n "$KEY_PASSWORD"
           echo "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > TMessagesProj/config/release.keystore
-          # a line break copied into the secret would break the build
-          KEY_PASSWORD=$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')
-          export KEY_PASSWORD
-          python3 - <<'PY'
-          import os, re
-          s = open('gradle.properties', encoding='utf-8').read()
-          pw = os.environ['KEY_PASSWORD']
-          for key, value in (('RELEASE_KEY_PASSWORD', pw), ('RELEASE_STORE_PASSWORD', pw), ('RELEASE_KEY_ALIAS', 'vladjogram')):
-              s, n = re.subn(r'(?m)^%s=.*' % key, lambda m: key + '=' + value, s)
-              assert n == 1, key
-          open('gradle.properties', 'w', encoding='utf-8').write(s)
-          PY
+          sed -i "s/^RELEASE_KEY_PASSWORD=.*/RELEASE_KEY_PASSWORD=$KEY_PASSWORD/; s/^RELEASE_STORE_PASSWORD=.*/RELEASE_STORE_PASSWORD=$KEY_PASSWORD/; s/^RELEASE_KEY_ALIAS=.*/RELEASE_KEY_ALIAS=vladjogram/" gradle.properties
           keytool -list -keystore TMessagesProj/config/release.keystore -storepass "$KEY_PASSWORD" -alias vladjogram > /dev/null
 
       - name: Build only for arm64
@@ -601,10 +590,6 @@ jobs:
 
           # ===== Anti-delete: deletions that arrive by push while the app is closed =====
           sub(mc, 'protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {', 'protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {\n        if (VladjoConfig.isAntiDelete()) {\n            VladjoConfig.markDeleted(currentAccount, channelId, ids);\n            return;\n        }')
-
-          # ===== Auto-read: start together with the app, not only with the chat list =====
-          al = J + 'messenger/ApplicationLoader.java'
-          sub(al, 'applicationInited = true;', 'applicationInited = true;\n        VladjoConfig.startAutoRead();')
 
           print("VladjoGram functions added")
           PY
