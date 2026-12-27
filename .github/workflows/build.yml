@@ -802,8 +802,14 @@ jobs:
                   } else if (item.id == 3) {""")
 
           sub(J + 'ui/PhotoViewer.java',
-              'newMessageObject.messageOwner.ttl < 60 * 60 || noforwards) {',
-              'newMessageObject.messageOwner.ttl < 60 * 60 || noforwards && !org.telegram.messenger.VladjoConfig.canSaveProtectedPhoto(currentAccount, newMessageObject)) {')
+              'if (isEmbedVideo || newMessageObject.messageOwner.ttl != 0 && newMessageObject.messageOwner.ttl < 60 * 60 || noforwards) {',
+              """if (org.telegram.messenger.VladjoConfig.canSaveProtectedPhoto(currentAccount, newMessageObject)) {
+                      galleryButton.setVisibility(View.VISIBLE);
+                      galleryGap.setVisibility(View.VISIBLE);
+                      menuItem.setVisibility(View.VISIBLE);
+                      menuItem.checkHideMenuItem();
+                  }
+                  if (isEmbedVideo || newMessageObject.messageOwner.ttl != 0 && newMessageObject.messageOwner.ttl < 60 * 60 || noforwards && !org.telegram.messenger.VladjoConfig.canSaveProtectedPhoto(currentAccount, newMessageObject)) {""")
           PY
 
       - name: Make a fast release build
