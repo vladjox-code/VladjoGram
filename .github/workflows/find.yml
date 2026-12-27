@@ -1,0 +1,9 @@
+name: Find save code
+on: workflow_dispatch
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Show lines
+        run: grep -niE -C3 'noforwards|gallery_menu_save' TMessagesProj/src/main/java/org/telegram/ui/PhotoViewer.java
