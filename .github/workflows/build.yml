@@ -727,7 +727,83 @@ jobs:
 
               private static void keepDeleted(int account, long channelId, java.util.ArrayList<Integer> ids) {''')
 
+
+          # ===== Show the mute badge next to the name =====
+          sub(cfg, 'public static boolean isGhost()', '''public static CharSequence duckName(int account, long dialogId, CharSequence name) {
+                  if (name == null || !DialogObject.isUserDialog(dialogId) || !isDuckMuted(account, dialogId)) {
+                      return name;
+                  }
+                  return android.text.TextUtils.concat("\\uD83E\\uDD10 ", name);
+              }
+
+              public static boolean isGhost()''')
+
+          sub(J + 'ui/Cells/DialogCell.java', 'CharSequence nameStringFinal = nameString;', 'nameString = org.telegram.messenger.VladjoConfig.duckName(currentAccount, currentDialogId, nameString);\n            CharSequence nameStringFinal = nameString;')
+
+          chat = J + 'ui/ChatActivity.java'
+          with open(chat, encoding='utf-8') as f:
+              text = f.read()
+          for expr in ('AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser)))', 'PhoneFormat.getInstance().format("+" + currentUser.phone)'):
+              old = 'avatarContainer.setTitle(' + expr + ', currentUser.scam'
+              assert old in text, expr
+              text = text.replace(old, 'avatarContainer.setTitle(org.telegram.messenger.VladjoConfig.duckName(currentAccount, currentUser.id, ' + expr + '), currentUser.scam')
+          with open(chat, 'w', encoding='utf-8') as f:
+              f.write(text)
+
+          sub(ev, 'org.telegram.messenger.VladjoConfig.setDuckMuted(currentAccount, dialog_id, mute);', 'org.telegram.messenger.VladjoConfig.setDuckMuted(currentAccount, dialog_id, mute);\n                    if (parentFragment != null) {\n                        parentFragment.updateTitle(false);\n                    }\n                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, 0);')
+
           print("VladjoGram functions added")
+          PY
+
+      - name: Save photos from protected channels
+        run: |
+          python3 - <<'PY'
+          def sub(path, old, new):
+              s = open(path, encoding='utf-8').read()
+              if s.count(old) != 1:
+                  raise SystemExit(f'Expected once in {path}: {old}')
+              open(path, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          J = 'TMessagesProj/src/main/java/org/telegram/'
+          cfg = J + 'messenger/VladjoConfig.java'
+          ui = J + 'ui/VladjoSettingsActivity.java'
+
+          sub(cfg, 'public static boolean isGhost() {', """public static boolean isSavePhotos() {
+                  return prefs().getBoolean("savephotos", false);
+              }
+
+              public static void setSavePhotos(boolean value) {
+                  prefs().edit().putBoolean("savephotos", value).apply();
+              }
+
+              public static boolean canSaveProtectedPhoto(int account, MessageObject message) {
+                  if (!isSavePhotos() || message == null || message.messageOwner == null) {
+                      return false;
+                  }
+                  if (!message.isPhoto() || message.isLivePhoto() || message.isSecretMedia()
+                          || message.messageOwner.ttl != 0 || message.hasRevealedExtendedMedia()) {
+                      return false;
+                  }
+                  org.telegram.tgnet.TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-message.getDialogId());
+                  return ChatObject.isChannelAndNotMegaGroup(chat);
+              }
+
+              public static boolean isGhost() {""")
+
+          note = 'items.add(UItem.asShadow("Оставлять удалённые собеседником сообщения и помечать их корзиной."));'
+          sub(ui, note, note + """
+                  items.add(UItem.asCheck(4, "Сохранение фото").setChecked(VladjoConfig.isSavePhotos()));
+                  items.add(UItem.asShadow("Разрешить сохранять фото из каналов с запретом на сохранение."));""")
+          sub(ui, 'if (item.id == 3) {', """if (item.id == 4) {
+                      boolean value = !VladjoConfig.isSavePhotos();
+                      VladjoConfig.setSavePhotos(value);
+                      item.checked = value;
+                      ((TextCheckCell) view).setChecked(value);
+                  } else if (item.id == 3) {""")
+
+          sub(J + 'ui/PhotoViewer.java',
+              'newMessageObject.messageOwner.ttl < 60 * 60 || noforwards) {',
+              'newMessageObject.messageOwner.ttl < 60 * 60 || noforwards && !org.telegram.messenger.VladjoConfig.canSaveProtectedPhoto(currentAccount, newMessageObject)) {')
           PY
 
       - name: Make a fast release build
