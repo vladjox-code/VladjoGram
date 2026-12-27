@@ -179,6 +179,93 @@ jobs:
           open(p, 'w', encoding='utf-8').write(s)
           PY
 
+      - name: Add VladjoGram Light theme
+        run: |
+          python3 - <<'PY'
+          import colorsys
+          base = 'TMessagesProj/src/main/assets/'
+          colors = """
+          windowBackgroundGray=#F1EAFB
+          windowBackgroundWhite=#FCFAFF
+          actionBarDefault=#F6F1FE
+          dialogBackground=#FCFAFF
+          chat_messagePanelBackground=#FCFAFF
+          chat_topPanelBackground=#FCFAFF
+          chats_menuBackground=#FCFAFF
+          actionBarDefaultSubmenuBackground=#FCFAFF
+          chat_inBubble=#FFFFFF
+          windowBackgroundWhiteBlackText=#21152F
+          actionBarDefaultTitle=#3B1470
+          actionBarDefaultIcon=#5B21B6
+          chats_name=#21152F
+          chat_messageTextIn=#21152F
+          chat_messageTextOut=#FFFFFF
+          dialogTextBlack=#21152F
+          windowBackgroundWhiteGrayText=#7A6A90
+          chats_message=#7A6A90
+          chats_date=#8E7FA3
+          chat_inTimeText=#8E7FA3
+          chat_outTimeText=#E9D5FF
+          chat_outSentCheck=#FFFFFF
+          chat_outSentCheckRead=#FFFFFF
+          chat_messageLinkOut=#F3E8FF
+          chats_actionBackground=#8B2CF5
+          switchTrackChecked=#8B2CF5
+          chats_unreadCounter=#8B2CF5
+          featuredStickers_addButton=#8B2CF5
+          chat_messagePanelSend=#8B2CF5
+          windowBackgroundWhiteBlueText=#7C2AE8
+          windowBackgroundWhiteBlueHeader=#7C2AE8
+          chat_messageLinkIn=#7C2AE8
+          chats_sentCheck=#8B2CF5
+          stories_circle1=#C084FC
+          stories_circle2=#8B2CF5
+          chat_wallpaper=#EADDFD
+          chat_wallpaper_gradient_to=#F7E8FB
+          key_chat_wallpaper_gradient_to2=#E3DBFD
+          key_chat_wallpaper_gradient_to3=#F3EEFF
+          chat_outBubble=#9D4EDD
+          chat_outBubbleGradient=#7C2AE8
+          chat_outBubbleGradient2=#6D28D9
+          """.split()
+          new = dict(c.split('=') for c in colors)
+
+          def purple(line):
+              k, v = line.split('=')
+              if not v.lstrip('-').isdigit():
+                  return line
+              n = int(v) & 0xffffffff
+              h, l, s = colorsys.rgb_to_hls(*((n >> x & 255) / 255 for x in (16, 8, 0)))
+              if not (0.5 <= h <= 0.7 and s > 0.08):
+                  return line
+              r, g, b = (round(c * 255) for c in colorsys.hls_to_rgb(0.75, l, s))
+              return '%s=#%02X%02X%02X%02X' % (k, n >> 24, r, g, b)
+
+          old = [l for l in open(base + 'day.attheme').read().split() if '=' in l]
+          keep = [purple(l) for l in old if l.split('=')[0] not in new and 'gradient' not in l.split('=')[0].lower()]
+          open(base + 'vladjolight.attheme', 'w').write('\n'.join(keep + colors) + '\n')
+
+          p = 'TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java'
+          s = open(p, encoding='utf-8').read()
+          marker = '        String themesString = themeConfig.getString("themes2", null);'
+          assert s.count(marker) == 1
+          s = s.replace(marker, """        themeInfo = new ThemeInfo();
+                  themeInfo.name = "VladjoGram Light";
+                  themeInfo.assetName = "vladjolight.attheme";
+                  themeInfo.previewBackgroundColor = 0xffeaddfd;
+                  themeInfo.previewInColor = 0xffffffff;
+                  themeInfo.previewOutColor = 0xff8b2cf5;
+                  themeInfo.sortIndex = 6;
+                  themes.add(themeInfo);
+                  themesDict.put("VladjoGram Light", themeInfo);
+
+          """ + marker)
+          old_default = 'applyingTheme = themesDict.get("VladjoGram");'
+          assert s.count(old_default) == 1
+          s = s.replace(old_default, 'applyingTheme = themesDict.get("VladjoGram Light");')
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+
       - name: Replace Telegram logo in header
         run: |
           F=TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
@@ -315,13 +402,112 @@ jobs:
 
           ''' + s[b:]
           open(ui, 'w', encoding='utf-8').write(s)
+          # ===== Eye switch next to the title: auto-read all groups and channels (never private chats) =====
+          sub(cfg, 'public static boolean isGhost()', '''private static final Runnable autoReadLoop = new Runnable() {
+                  @Override
+                  public void run() {
+                      AndroidUtilities.cancelRunOnUIThread(this);
+                      if (!isAutoRead()) {
+                          return;
+          }
+                      readGroupsAndChannels(UserConfig.selectedAccount);
+                      AndroidUtilities.runOnUIThread(this, 3000);
+                  }
+              };
+
+              public static boolean isAutoRead() {
+                  return prefs().getBoolean("autoread", false);
+              }
+
+              public static void setAutoRead(boolean value) {
+                  prefs().edit().putBoolean("autoread", value).apply();
+                  startAutoRead();
+              }
+
+              public static void startAutoRead() {
+                  AndroidUtilities.runOnUIThread(autoReadLoop);
+              }
+
+              public static void readGroupsAndChannels(int account) {
+                  MessagesController mc = MessagesController.getInstance(account);
+                  for (org.telegram.tgnet.TLRPC.Dialog dialog : new java.util.ArrayList<>(mc.getAllDialogs())) {
+                      if (dialog instanceof org.telegram.tgnet.TLRPC.TL_dialogFolder || !DialogObject.isChatDialog(dialog.id)) {
+                          continue;
+                      }
+                      if (dialog.unread_count == 0 && dialog.unread_mentions_count == 0) {
+                          continue;
+                      }
+                      if (mc.isForum(dialog.id)) {
+                          mc.markAllTopicsAsRead(dialog.id);
+                      }
+                      mc.markMentionsAsRead(dialog.id, 0);
+                      mc.markDialogAsRead(dialog.id, dialog.top_message, dialog.top_message, dialog.last_message_date, false, 0, 0, true, 0);
+                  }
+              }
+
+              public static boolean isGhost()''')
+          sub(mc, 'if (VladjoConfig.isIncognito()) {',
+                  'if (VladjoConfig.isIncognito() && !(DialogObject.isChatDialog(task.dialogId) && VladjoConfig.isAutoRead())) {')
+
+          da = J + 'ui/DialogsActivity.java'
+          sub(da, 'updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);\n            }\n            if (folderId == 0) {\n                actionBar.setSupportsHolidayImage(true);',
+                  '''updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
+                          addVladjoEye(context);
+                      }
+                      if (folderId == 0) {
+                          actionBar.setSupportsHolidayImage(true);''')
+          sub(da, '    public ActionBar createActionBar(Context context) {', '''    private void addVladjoEye(Context context) {
+                  if (folderId != 0 || onlySelect) {
+                      return;
+                  }
+                  final android.widget.ImageView eye = new android.widget.ImageView(context);
+                  eye.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+                  eye.setImageResource(R.drawable.msg_views);
+                  eye.setContentDescription("Авточтение групп и каналов");
+                  final Runnable color = () -> eye.setColorFilter(org.telegram.messenger.VladjoConfig.isAutoRead() ? 0xFF34D399 : 0xFF9C8FB0, PorterDuff.Mode.SRC_IN);
+                  color.run();
+                  eye.setOnClickListener(v -> {
+                      boolean value = !org.telegram.messenger.VladjoConfig.isAutoRead();
+                      org.telegram.messenger.VladjoConfig.setAutoRead(value);
+                      color.run();
+                      android.widget.Toast.makeText(context, value ? "Авточтение включено" : "Авточтение выключено", android.widget.Toast.LENGTH_SHORT).show();
+                  });
+                  actionBar.addView(eye, LayoutHelper.createFrame(40, 40, Gravity.TOP | Gravity.LEFT));
+                  eye.getViewTreeObserver().addOnPreDrawListener(() -> {
+                      View title = actionBar.getTitleTextView();
+                      boolean show = title != null && title.getVisibility() == View.VISIBLE && title.getAlpha() > 0;
+                      eye.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+                      if (show) {
+                          org.telegram.ui.ActionBar.SimpleTextView text = actionBar.getTitleTextView();
+                          int status = statusDrawable != null && statusDrawable.getDrawable() != null ? dp(32) : 0;
+                          eye.setAlpha(title.getAlpha());
+                          eye.setTranslationX(title.getX() + text.getTextWidth() + status + dp(6));
+                          eye.setTranslationY(title.getY() + (title.getHeight() - eye.getHeight()) / 2f);
+                      }
+                      return true;
+                  });
+                  // the preference only lives while the app does, so restart the loop with the screen
+                  org.telegram.messenger.VladjoConfig.startAutoRead();
+              }
+
+              public ActionBar createActionBar(Context context) {''')
           print("VladjoGram functions added")
           PY
+
+      - name: Make a fast release build
+        run: |
+          # same package (.beta) and same key as before, so it installs over the old app
+          sed -i 's/^        release {\n/&/; /^    buildTypes {/,$ s/^        release {$/        release {\n            applicationIdSuffix ".beta"/' TMessagesProj_App/build.gradle
+          grep -A1 '^        release {$' TMessagesProj_App/build.gradle | grep -q applicationIdSuffix
+          F=TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
+          sed -i 's/CHECK_UPDATES = true/CHECK_UPDATES = false/' $F
+
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace
+          ./gradlew :TMessagesProj_App:assembleAfatRelease --build-cache --stacktrace
 
       - uses: actions/upload-artifact@v6
         with:
