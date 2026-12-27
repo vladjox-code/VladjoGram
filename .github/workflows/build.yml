@@ -597,7 +597,7 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease --build-cache --stacktrace
+          ./gradlew :TMessagesProj_App:assembleAfatDebug --build-cache --stacktrace
 
       - uses: actions/upload-artifact@v6
         with:
