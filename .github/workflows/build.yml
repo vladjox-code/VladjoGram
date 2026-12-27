@@ -409,7 +409,7 @@ jobs:
                       AndroidUtilities.cancelRunOnUIThread(this);
                       if (!isAutoRead()) {
                           return;
-          }
+                      }
                       readGroupsAndChannels(UserConfig.selectedAccount);
                       AndroidUtilities.runOnUIThread(this, 3000);
                   }
@@ -456,7 +456,7 @@ jobs:
                       }
                       if (folderId == 0) {
                           actionBar.setSupportsHolidayImage(true);''')
-          sub(da, '    public ActionBar createActionBar(Context context) {', '''    private void addVladjoEye(Context context) {
+          sub(da, '    @Override\n    public ActionBar createActionBar(Context context) {', '''    private void addVladjoEye(Context context) {
                   if (folderId != 0 || onlySelect) {
                       return;
                   }
@@ -490,7 +490,71 @@ jobs:
                   org.telegram.messenger.VladjoConfig.startAutoRead();
               }
 
+              @Override
               public ActionBar createActionBar(Context context) {''')
+
+          # ===== Anti-delete: keep messages deleted by others, show a trash icon =====
+          sub(cfg, 'public static boolean isGhost()', '''public static boolean isAntiDelete() {
+                  return prefs().getBoolean("antidelete", false);
+              }
+
+              public static void setAntiDelete(boolean value) {
+                  prefs().edit().putBoolean("antidelete", value).apply();
+              }
+
+              private static SharedPreferences deletedPrefs() {
+                  return ApplicationLoader.applicationContext.getSharedPreferences("vladjogram_deleted", Context.MODE_PRIVATE);
+              }
+
+              private static String deletedKey(int account, long channelId, int messageId) {
+                  return UserConfig.getInstance(account).getClientUserId() + ":" + channelId + ":" + messageId;
+              }
+
+              public static void markDeleted(int account, long channelId, java.util.ArrayList<Integer> ids) {
+                  SharedPreferences.Editor editor = deletedPrefs().edit();
+                  for (int id : ids) {
+                      editor.putBoolean(deletedKey(account, channelId, id), true);
+                  }
+                  editor.apply();
+              }
+
+              public static boolean isDeleted(int account, long channelId, int messageId) {
+                  return deletedPrefs().contains(deletedKey(account, channelId, messageId));
+              }
+
+              public static boolean isGhost()''')
+
+          for kind, channel in (('TL_updateDeleteMessages', '0'), ('TL_updateDeleteChannelMessages', 'update.channel_id')):
+              head = r'(TL_update\.%s update = \(TL_update\.%s\) baseUpdate;\n)' % (kind, kind)
+              log = r'(\s*if \(BuildVars\.LOGS_ENABLED\) \{[^}]*\})?'
+              body = r'(\s*if \(deletedMessages == null\) \{[\s\S]*?arrayList\.addAll\(update\.messages\);)'
+              sub(mc, head + log + body,
+                  lambda m: m[1] + (m[2] or '') + '\nif (VladjoConfig.isAntiDelete()) {\nVladjoConfig.markDeleted(currentAccount, ' + channel + ', update.messages);\n} else {' + m[3] + '\n}', True)
+
+          cell = J + 'ui/Cells/ChatMessageCell.java'
+          measure = 'timeTextWidth = timeWidth = (int) Math.ceil(Theme.chat_timePaint.measureText(currentTimeString, 0, currentTimeString == null ? 0 : currentTimeString.length()));'
+          sub(cell, measure, '''boolean vladjoDeleted = currentMessageObject.messageOwner.peer_id != null && org.telegram.messenger.VladjoConfig.isDeleted(currentAccount, currentMessageObject.messageOwner.peer_id.channel_id, currentMessageObject.getId());
+                  ''' + measure + '''
+                  if (vladjoDeleted) {
+                      android.text.SpannableString trash = new android.text.SpannableString(" d");
+                      ColoredImageSpan span = new ColoredImageSpan(R.drawable.msg_delete);
+                      span.setScale(0.6f, 0.6f);
+                      trash.setSpan(span, 1, 2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                      currentTimeString = TextUtils.concat(currentTimeString, trash);
+                      timeTextWidth = timeWidth = timeWidth + dp(18);
+                  }''')
+
+          note = 'items.add(UItem.asShadow("Не отмечать сообщения прочитанными и не отмечать просмотр историй."));'
+          sub(ui, note, note + '''
+                  items.add(UItem.asCheck(3, "Anti-delete").setChecked(VladjoConfig.isAntiDelete()));
+                  items.add(UItem.asShadow("Оставлять удалённые собеседником сообщения и помечать их корзиной."));''')
+          sub(ui, 'if (item.id == 2) {', '''if (item.id == 3) {
+                      boolean value = !VladjoConfig.isAntiDelete();
+                      VladjoConfig.setAntiDelete(value);
+                      item.checked = value;
+                      ((TextCheckCell) view).setChecked(value);
+                  } else if (item.id == 2) {''')
+
           print("VladjoGram functions added")
           PY
 
