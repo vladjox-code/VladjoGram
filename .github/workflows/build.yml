@@ -303,6 +303,18 @@ jobs:
               if open(sc, encoding='utf-8').read().count(call) != 1:
                   raise SystemExit('Story request not found')
               sub(sc, call, 'if (!org.telegram.messenger.VladjoConfig.isIncognito()) ' + call)
+          # separate description under each switch
+          s = open(ui, encoding='utf-8').read()
+          a = s.index('        items.add(UItem.asCheck(1,')
+          b = s.index('    @Override', a)
+          s = s[:a] + '''        items.add(UItem.asCheck(1, "Ghost").setChecked(VladjoConfig.isGhost()));
+                  items.add(UItem.asShadow("Не отправлять статус «в сети»."));
+                  items.add(UItem.asCheck(2, "Incognito").setChecked(VladjoConfig.isIncognito()));
+                  items.add(UItem.asShadow("Не отмечать сообщения прочитанными и не отмечать просмотр историй."));
+              }
+
+          ''' + s[b:]
+          open(ui, 'w', encoding='utf-8').write(s)
           print("VladjoGram functions added")
           PY
 
