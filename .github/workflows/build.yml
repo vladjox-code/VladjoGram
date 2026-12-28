@@ -1073,6 +1073,39 @@ jobs:
                   items.add(UItem.asShadow("Всегда включено. Сообщение отправляется копией без автора. Фото и файлы сначала должны быть скачаны."));""")
           PY
 
+      - name: Up to 10 accounts
+        run: |
+          python3 - <<'PY'
+          def sub(path, old, new):
+              s = open(path, encoding='utf-8').read()
+              if s.count(old) != 1:
+                  raise SystemExit(f'Expected once in {path}: {old}')
+              open(path, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          J = 'TMessagesProj/src/main/java/org/telegram/'
+          N = 'TMessagesProj/jni/tgnet/'
+          uc = J + 'messenger/UserConfig.java'
+          ui = J + 'ui/VladjoSettingsActivity.java'
+
+          sub(uc, 'MAX_ACCOUNT_DEFAULT_COUNT = 3;', 'MAX_ACCOUNT_DEFAULT_COUNT = 10;')
+          sub(uc, 'MAX_ACCOUNT_COUNT = 4;', 'MAX_ACCOUNT_COUNT = 10;')
+
+          # the network library keeps one instance per account
+          sub(N + 'Defines.h', '#define MAX_ACCOUNT_COUNT 5', '#define MAX_ACCOUNT_COUNT 10')
+          cases = ''.join('case %d:\n            static ConnectionsManager instance%d(%d);\n            return instance%d;\n        ' % (i, i, i, i) for i in range(4, 9))
+          sub(N + 'ConnectionsManager.cpp', """case 4:
+                  default:
+                      static ConnectionsManager instance4(4);
+                      return instance4;""", cases + """case 9:
+                  default:
+                      static ConnectionsManager instance9(9);
+                      return instance9;""")
+
+          note = 'items.add(UItem.asShadow("Имя автора не показывается в пересланных сообщениях."));'
+          sub(ui, note, note + """
+                  items.add(UItem.asShadow("Аккаунты: можно добавить до 10."));""")
+          PY
+
       - name: Make a fast release build
         run: |
           # package .beta, signed with the keystore that is already in the repository
