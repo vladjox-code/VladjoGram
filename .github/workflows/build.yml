@@ -956,6 +956,15 @@ jobs:
                 r'(public int sendMessage\(\s*(?:final )?ArrayList<MessageObject> \w+,[^)]*?\bboolean (\w+),[^)]*\)\s*\{)',
                 no_author, 'forward without author', True)
 
+          # a lambda cannot capture a parameter that was reassigned, so give it a final copy
+          sm = J + 'messenger/SendMessagesHelper.java'
+          code = read(sm)
+          code, n = re.subn(r'\n([ \t]*)(AlertsCreator\.ensurePaidMessageConfirmation\([^\n]*newPayStars -> \{\n\s*sendMessage\(messages, peer, )forwardFromMyName,',
+                            lambda m: '\n%sfinal boolean vladjoFromMyName = forwardFromMyName;\n%s%svladjoFromMyName,' % (m[1], m[1], m[2]), code)
+          if n != 1:
+              raise SystemExit('Paid message confirmation not found')
+          write(sm, code)
+
           note = 'items.add(UItem.asShadow("Удаляет контакты из Telegram и выключает синхронизацию на этом аккаунте."));'
           sub(ui, note, note + """
                   items.add(UItem.asCheck(7, "Скрыть рекламу").setChecked(VladjoConfig.isHideAds()));
