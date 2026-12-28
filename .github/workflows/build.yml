@@ -812,6 +812,82 @@ jobs:
                   if (isEmbedVideo || newMessageObject.messageOwner.ttl != 0 && newMessageObject.messageOwner.ttl < 60 * 60 || noforwards && !org.telegram.messenger.VladjoConfig.canSaveProtectedPhoto(currentAccount, newMessageObject)) {""")
           PY
 
+      - name: Hide stories and delete contacts
+        run: |
+          python3 - <<'PY'
+          import re
+
+          def sub(path, old, new):
+              s = open(path, encoding='utf-8').read()
+              if s.count(old) != 1:
+                  raise SystemExit(f'Expected once in {path}: {old}')
+              open(path, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          J = 'TMessagesProj/src/main/java/org/telegram/'
+          cfg = J + 'messenger/VladjoConfig.java'
+          ui = J + 'ui/VladjoSettingsActivity.java'
+          sc = J + 'ui/Stories/StoriesController.java'
+
+          sub(cfg, 'public static boolean isGhost() {', """public static boolean isHideStories() {
+                  return prefs().getBoolean("hidestories", false);
+              }
+
+              public static void setHideStories(boolean value) {
+                  prefs().edit().putBoolean("hidestories", value).apply();
+              }
+
+              public static boolean isGhost() {""")
+
+          def hide(name, params, result, need=True):
+              s = open(sc, encoding='utf-8').read()
+              pattern = r'(public [\w.<>\[\] ]+ %s\(%s\)\s*\{)' % (name, params)
+              code = '\n        if (org.telegram.messenger.VladjoConfig.isHideStories()) {\n            return %s;\n        }' % result
+              s, n = re.subn(pattern, lambda m: m[1] + code, s)
+              if n == 0:
+                  if need:
+                      raise SystemExit('Not found in StoriesController: ' + name)
+                  print('::warning::skipped ' + name)
+              open(sc, 'w', encoding='utf-8').write(s)
+
+          hide('hasStories', '', 'false')
+          hide('hasStories', r'long \w+', 'false')
+          hide('hasSelfStories', '', 'false', False)
+          hide('hasOnlySelfStories', '', 'false', False)
+          hide('getDialogListStories', '', 'new java.util.ArrayList<>()', False)
+          hide('getHiddenList', '', 'new java.util.ArrayList<>()', False)
+
+          contacts = open(J + 'messenger/ContactsController.java', encoding='utf-8').read()
+          if 'public void deleteAllContacts(' not in contacts:
+              raise SystemExit('deleteAllContacts not found')
+
+          note = 'items.add(UItem.asShadow("Разрешить сохранять фото из каналов с запретом на сохранение."));'
+          sub(ui, note, note + """
+                  items.add(UItem.asCheck(5, "Скрыть истории").setChecked(VladjoConfig.isHideStories()));
+                  items.add(UItem.asShadow("Убрать истории с экрана. Если не пропали сразу, перезапусти приложение."));
+                  items.add(UItem.asButton(6, "Удалить все контакты"));
+                  items.add(UItem.asShadow("Удаляет контакты из Telegram и выключает синхронизацию на этом аккаунте."));""")
+
+          sub(ui, 'if (item.id == 4) {', """if (item.id == 6) {
+                      org.telegram.ui.ActionBar.AlertDialog.Builder builder = new org.telegram.ui.ActionBar.AlertDialog.Builder(getContext());
+                      builder.setTitle("Удалить все контакты?");
+                      builder.setMessage("Контакты Telegram этого аккаунта будут удалены, синхронизация выключится. Отменить это нельзя.");
+                      builder.setPositiveButton("Удалить", (dialog, which) -> {
+                          getUserConfig().syncContacts = false;
+                          getUserConfig().saveConfig(false);
+                          getContactsController().deleteAllContacts(() -> android.widget.Toast.makeText(
+                                  org.telegram.messenger.ApplicationLoader.applicationContext, "Контакты удалены", android.widget.Toast.LENGTH_SHORT).show());
+                      });
+                      builder.setNegativeButton("Отмена", null);
+                      showDialog(builder.create());
+                  } else if (item.id == 5) {
+                      boolean value = !VladjoConfig.isHideStories();
+                      VladjoConfig.setHideStories(value);
+                      item.checked = value;
+                      ((TextCheckCell) view).setChecked(value);
+                      getNotificationCenter().postNotificationName(org.telegram.messenger.NotificationCenter.storiesUpdated);
+                  } else if (item.id == 4) {""")
+          PY
+
       - name: Make a fast release build
         run: |
           # package .beta, signed with the keystore that is already in the repository
