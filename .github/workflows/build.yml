@@ -976,6 +976,94 @@ jobs:
                   } else if (item.id == 6) {""")
           PY
 
+      - name: Forward from protected channels
+        run: |
+          python3 - <<'PY'
+          def sub(path, old, new, count=1):
+              s = open(path, encoding='utf-8').read()
+              if s.count(old) != count:
+                  raise SystemExit(f'Expected {count} in {path}: {old}')
+              open(path, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          J = 'TMessagesProj/src/main/java/org/telegram/'
+          cfg = J + 'messenger/VladjoConfig.java'
+          ui = J + 'ui/VladjoSettingsActivity.java'
+          ca = J + 'ui/ChatActivity.java'
+          sm = J + 'messenger/SendMessagesHelper.java'
+
+          sub(cfg, 'public static boolean isGhost() {', """public static boolean isProtectedChannel(int account, long dialogId) {
+                  if (dialogId >= 0) {
+                      return false;
+                  }
+                  MessagesController controller = MessagesController.getInstance(account);
+                  org.telegram.tgnet.TLRPC.Chat chat = controller.getChat(-dialogId);
+                  return ChatObject.isChannelAndNotMegaGroup(chat) && controller.isChatNoForwards(chat);
+              }
+
+              // Server refuses a real forward, so the message is sent again as a new one
+              public static void sendCopies(int account, java.util.ArrayList<MessageObject> messages, long peer, boolean hideCaption, boolean notify, int scheduleDate) {
+                  AccountInstance instance = AccountInstance.getInstance(account);
+                  int skipped = 0;
+                  for (MessageObject message : messages) {
+                      org.telegram.tgnet.TLRPC.Message owner = message.messageOwner;
+                      if (message.isSecretMedia() || owner.ttl != 0 || message.type == MessageObject.TYPE_PAID_MEDIA) {
+                          skipped++;
+                          continue;
+                      }
+                      boolean photo = message.isPhoto();
+                      if (!photo && message.getDocument() == null) {
+                          if (android.text.TextUtils.isEmpty(owner.message)) {
+                              skipped++;
+                              continue;
+                          }
+                          SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(owner.message, peer);
+                          params.entities = owner.entities;
+                          params.notify = notify;
+                          params.scheduleDate = scheduleDate;
+                          instance.getSendMessagesHelper().sendMessage(params);
+                          continue;
+                      }
+                      java.io.File file = FileLoader.getInstance(account).getPathToMessage(owner);
+                      if (file == null || !file.exists()) {
+                          skipped++;
+                          continue;
+                      }
+                      String path = file.getAbsolutePath();
+                      String caption = hideCaption ? null : owner.message;
+                      java.util.ArrayList<org.telegram.tgnet.TLRPC.MessageEntity> entities = hideCaption ? null : owner.entities;
+                      if (photo) {
+                          SendMessagesHelper.prepareSendingPhoto(instance, path, null, peer, null, null, null, caption, entities, null, null, 0, null, notify, scheduleDate, 0, null);
+                      } else if (message.isVideo()) {
+                          SendMessagesHelper.prepareSendingVideo(instance, path, null, null, null, peer, null, null, null, null, entities, 0, null, notify, scheduleDate, 0, false, false, caption, null, 0, 0);
+                      } else {
+                          SendMessagesHelper.prepareSendingDocument(instance, path, path, null, caption, message.getMimeType(), peer, null, null, null, null, null, notify, scheduleDate, null, null, false);
+                      }
+                  }
+                  if (skipped > 0) {
+                      android.widget.Toast.makeText(ApplicationLoader.applicationContext, "Не переслано: " + skipped + ". Сначала скачай файл и попробуй снова", android.widget.Toast.LENGTH_LONG).show();
+                  }
+              }
+
+              public static boolean isGhost() {""")
+
+          sub(sm, 'int sendResult = 0;', """if (VladjoConfig.isProtectedChannel(currentAccount, messages.get(0).getDialogId())) {
+                  VladjoConfig.sendCopies(currentAccount, messages, peer, hideCaption, notify, scheduleDate);
+                  return 0;
+              }
+              int sendResult = 0;""")
+
+          OK = 'org.telegram.messenger.VladjoConfig.isProtectedChannel(currentAccount, getDialogId())'
+          sub(ca, 'if (isPeerNoForwards() || hasSelectedNoforwardsMessage()) {', 'if (!%s && (isPeerNoForwards() || hasSelectedNoforwardsMessage())) {' % OK)
+          sub(ca, 'boolean noforwards = isPeerNoForwards();', 'boolean noforwards = isPeerNoForwards() && !%s;' % OK, 2)
+          sub(ca, 'boolean noforwards = isPeerNoForwards() || hasSelectedNoforwardsMessage();', 'boolean noforwards = !%s && (isPeerNoForwards() || hasSelectedNoforwardsMessage());' % OK)
+          sub(ca, '&& !noforwards && selectedObject.type != MessageObject.TYPE_SHARING_OFFER', '&& (!noforwards || %s) && selectedObject.type != MessageObject.TYPE_SHARING_OFFER' % OK)
+
+          note = 'items.add(UItem.asShadow("Имя автора не показывается в пересланных сообщениях."));'
+          sub(ui, note, note + """
+                  items.add(UItem.asCheck(9, "Пересылка из защищённых каналов").setChecked(true));
+                  items.add(UItem.asShadow("Всегда включено. Сообщение отправляется копией без автора. Фото и файлы сначала должны быть скачаны."));""")
+          PY
+
       - name: Make a fast release build
         run: |
           # package .beta, signed with the keystore that is already in the repository
