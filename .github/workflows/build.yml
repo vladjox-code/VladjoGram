@@ -888,6 +888,94 @@ jobs:
                   } else if (item.id == 4) {""")
           PY
 
+      - name: Hide ads and forward without author
+        run: |
+          python3 - <<'PY'
+          import re
+
+          J = 'TMessagesProj/src/main/java/org/telegram/'
+          cfg = J + 'messenger/VladjoConfig.java'
+          ui = J + 'ui/VladjoSettingsActivity.java'
+          mc = J + 'messenger/MessagesController.java'
+          ON = 'org.telegram.messenger.VladjoConfig.isHideAds()'
+
+          def read(p):
+              return open(p, encoding='utf-8').read()
+
+          def write(p, s):
+              open(p, 'w', encoding='utf-8').write(s)
+
+          def sub(p, old, new):
+              s = read(p)
+              if s.count(old) != 1:
+                  raise SystemExit(f'Expected once in {p}: {old}')
+              write(p, s.replace(old, new))
+
+          def patch(p, pattern, repl, name, need=False):
+              s, n = re.subn(pattern, repl, read(p))
+              if n == 0:
+                  if need:
+                      raise SystemExit('Not found: ' + name)
+                  print('::warning::skipped ' + name)
+              write(p, s)
+
+          sub(cfg, 'public static boolean isGhost() {', """public static boolean isHideAds() {
+                  return prefs().getBoolean("hideads", false);
+              }
+
+              public static void setHideAds(boolean value) {
+                  prefs().edit().putBoolean("hideads", value).apply();
+              }
+
+              public static boolean isNoAuthor() {
+                  return prefs().getBoolean("noauthor", false);
+              }
+
+              public static void setNoAuthor(boolean value) {
+                  prefs().edit().putBoolean("noauthor", value).apply();
+              }
+
+              public static boolean isGhost() {""")
+
+          early = lambda m: m[1] + '\n        if (%s) {\n            return null;\n        }' % ON
+          patch(mc, r'(public [\w.]+ getSponsoredMessages\(long \w+\)\s*\{)', early, 'sponsored messages', True)
+          patch(mc, r'(public [\w.]+ getChannelRecommendations\(long \w+\)\s*\{)', early, 'channel recommendations')
+
+          patch(J + 'ui/Components/ChatActivityEnterView.java', r'\b(\w+)\.display_gifts_button\b(?!\s*=[^=])',
+                lambda m: '(%s.display_gifts_button && !%s)' % (m[1], ON), 'gift button')
+
+          patch(J + 'ui/DialogsActivity.java',
+                r'((?:getMessagesController\(\)|MessagesController\.getInstance\(\w+\))\.pendingSuggestions\.contains\("PREMIUM_\w+"\))',
+                lambda m: '(!%s && %s)' % (ON, m[1]), 'premium banners')
+
+          def no_author(m):
+              head = re.sub(r'\bfinal (boolean %s\b)' % m[2], r'\1', m[1])
+              return head + '\n        if (org.telegram.messenger.VladjoConfig.isNoAuthor()) {\n            %s = true;\n        }' % m[2]
+
+          patch(J + 'messenger/SendMessagesHelper.java',
+                r'(public int sendMessage\(\s*(?:final )?ArrayList<MessageObject> \w+,[^)]*?\bboolean (\w+),[^)]*\)\s*\{)',
+                no_author, 'forward without author', True)
+
+          note = 'items.add(UItem.asShadow("Удаляет контакты из Telegram и выключает синхронизацию на этом аккаунте."));'
+          sub(ui, note, note + """
+                  items.add(UItem.asCheck(7, "Скрыть рекламу").setChecked(VladjoConfig.isHideAds()));
+                  items.add(UItem.asShadow("Рекламные сообщения, подарки, рекомендации каналов и баннеры Premium."));
+                  items.add(UItem.asCheck(8, "Пересылать без автора").setChecked(VladjoConfig.isNoAuthor()));
+                  items.add(UItem.asShadow("Имя автора не показывается в пересланных сообщениях."));""")
+
+          sub(ui, 'if (item.id == 6) {', """if (item.id == 7) {
+                      boolean value = !VladjoConfig.isHideAds();
+                      VladjoConfig.setHideAds(value);
+                      item.checked = value;
+                      ((TextCheckCell) view).setChecked(value);
+                  } else if (item.id == 8) {
+                      boolean value = !VladjoConfig.isNoAuthor();
+                      VladjoConfig.setNoAuthor(value);
+                      item.checked = value;
+                      ((TextCheckCell) view).setChecked(value);
+                  } else if (item.id == 6) {""")
+          PY
+
       - name: Make a fast release build
         run: |
           # package .beta, signed with the keystore that is already in the repository
